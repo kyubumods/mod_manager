@@ -2,7 +2,9 @@
 
 ModManager (`mod_manager`) adds a **MODS** row to the title menu. It opens a page in the style of the game's own
 screens, where you enable, disable, configure, install and remove mods, and apply modpacks. It is a native client mod
-with `manage_mods = true`, built on the loader's management API (mods.md (Kyubu's `docs/mods.md`)).
+with `manage_mods = true`, built on the loader's management API (mods.md (Kyubu's `docs/mods.md`)). It is not in the
+Kyubu release zip: the Kyubu installer downloads it from the catalog (install.md (Kyubu's `docs/install.md`)), and from then on it
+updates itself there like any other mod.
 
 ## Players
 
