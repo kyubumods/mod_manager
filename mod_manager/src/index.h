@@ -1,4 +1,4 @@
-// The catalog index (design D4, D5): parse index.json, check its Ed25519 signature, and decide which copy to trust
+// The catalog index: parse index.json, check its Ed25519 signature, and decide which copy to trust
 // (the fetched one, or the saved one when the catalog is out of reach). No Windows calls, so unit tests cover it.
 #pragma once
 
@@ -220,7 +220,7 @@ struct Loaded {
     std::string index_text, sig_text, etag;
 };
 
-// The decision (spec "Signed index"): a reached catalog is used only when its signature holds and its index parses, else the whole
+// The decision: a reached catalog is used only when its signature holds and its index parses, else the whole
 // index is rejected and the saved copy is not replaced; an unreachable catalog falls back to the saved copy, checked again.
 inline Loaded resolve(const Fetched& net, const std::string& saved_index, const std::string& saved_sig, const std::string& saved_etag,
                       const std::vector<keys::Key>& trusted) {

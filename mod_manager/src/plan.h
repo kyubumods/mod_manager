@@ -1,4 +1,4 @@
-// The planner (design D8): from the installed mods, the catalog, the loader's API version and a goal it returns the ops to
+// The planner: from the installed mods, the catalog, the loader's API version and a goal it returns the ops to
 // queue, or the reason it cannot. No Windows or game calls, so unit tests cover it. It picks a version only for a mod the goal
 // names without one (the newest that fits the API and the requirements); a pack's versions are exact and never chosen here.
 #pragma once
@@ -12,7 +12,7 @@ namespace plan {
 struct Installed {
     std::string id, version;
     bool enabled = false;
-    bool verified = false;   // its hash is that version's in the catalog index (design D5)
+    bool verified = false;   // its hash is that version's in the catalog index
     std::map<std::string, std::string> needs;   // required dependencies: id -> requirement ("*" for any)
 };
 

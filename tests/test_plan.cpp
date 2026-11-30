@@ -1,4 +1,4 @@
-// Task 6.2: the planner (design D8), pure logic with the loader's semver.
+// The planner: pure logic with the loader's semver.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 

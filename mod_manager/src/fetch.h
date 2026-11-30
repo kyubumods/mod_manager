@@ -1,4 +1,4 @@
-// Reaching the catalog (design D4): index.json and index.json.sig from an https:// address with WinHTTP, or from a
+// Reaching the catalog: index.json and index.json.sig from an https:// address with WinHTTP, or from a
 // file:/// folder (tests). Blocking; call it on a worker thread. It decides nothing about trust: index.h does.
 #pragma once
 

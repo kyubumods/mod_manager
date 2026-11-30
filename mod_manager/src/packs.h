@@ -1,4 +1,4 @@
-// Install / Modpacks (design D7): the list of the signed index's packs, each pack's plan (the planner's apply_pack with the
+// Install / Modpacks: the list of the signed index's packs, each pack's plan (the planner's apply_pack with the
 // pack's loader requirement checked first) and the lines of its details: one per mod (installed, will download, will change, will be
 // enabled, will be disabled) and the number of settings that change. Pure: the glue (main.cpp) passes in the index, the planner's
 // world and the option fields of the installed mods, so unit tests cover it.
@@ -109,7 +109,7 @@ inline std::vector<list::Mod> pack_rows(const cindex::Index& ix) {
         m.description = browse::utf8_wide(p.description);
         m.version = browse::wide(p.version);
         m.size_text = mods_text(p.mods.size());
-        m.mark = list::Mark::Verified;   // every pack is in the signed index (D7)
+        m.mark = list::Mark::Verified;   // every pack is in the signed index
         out.push_back(std::move(m));
     }
     return out;
@@ -135,9 +135,9 @@ inline OpText op_text(const plan::Op& op) {
         case plan::Kind::Download: {
             const std::wstring size = op.size > 0 ? L" (" + browse::size_text(op.size) + L")" : L"";
             if (op.from.empty()) return {L"will download " + v + size, 2};
-            // the installed copy is that version but Unverified (D7): it is fetched again
+            // the installed copy is that version but Unverified: it is fetched again
             if (browse::wide(op.from) == v) return {L"will download " + v + L" again, not verified" + size, 2};
-            // ">" as on My mods: the game's font has no arrow glyph (replay mod-packs-pinned run 1)
+            // ">" as on My mods: the game's font has no arrow glyph
             return {L"will change " + browse::wide(op.from) + L" > " + v + size, 2};
         }
     }

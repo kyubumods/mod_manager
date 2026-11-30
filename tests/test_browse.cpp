@@ -1,5 +1,5 @@
-// Task 7.2: the Install tab's list and details, the Verified / Unverified mark and the update of a My mods row (no game calls).
-// Build like test_index.cpp: -DKYUBU_MM_TEST_KEY, the monocypher objects, -I loader/src for mods/semver.h, and loader/src/mods/semver.cpp.
+// The Install tab's list and details, the Verified / Unverified mark and the update of a My mods row (no game calls).
+// Build like test_index.cpp: -DKYUBU_MM_TEST_KEY, monocypher, -I loader/src for mods/semver.h, and loader/src/mods/semver.cpp.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 
@@ -43,7 +43,7 @@ TEST_CASE("the newest release that fits the loader") {
     CHECK(browse::latest_fit(ix.mods[2], "1.2.0") == nullptr);
 }
 
-TEST_CASE("the mark follows the package hash (D5)") {
+TEST_CASE("the mark follows the package hash") {
     const cindex::Index ix = sample();
     CHECK(browse::mark_of(&ix, "cat_alpha", "bb").mark == list::Mark::Verified);
     CHECK(browse::mark_of(&ix, "cat_alpha", "bb").reason.empty());

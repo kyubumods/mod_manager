@@ -1,4 +1,4 @@
-// The My mods list and the details (design D9): what the page shows for the installed mods, with no game calls so that unit
+// The My mods list and the details: what the page shows for the installed mods, with no game calls so that unit
 // tests cover it. The glue (main.cpp) fills `View::mods` from mods_get and draws what this header decides: which rows are shown, in
 // which order, which one is selected, where the list is scrolled, and the lines of the details.
 #pragma once
@@ -13,7 +13,7 @@
 namespace list {
 
 enum class State { Loaded, Disabled, Failed, Faulted, Skipped, New, Missing };   // KyubuModState, in the same order
-enum class Mark { Unknown, Verified, Unverified };   // Unknown until the catalog is loaded (section 7 decides the other two)
+enum class Mark { Unknown, Verified, Unverified };   // Unknown until the catalog is loaded
 enum class Filter { All, Enabled, Disabled, Problems, Updates, Get, Installed };   // Get and Installed: the Install tab only
 constexpr int kFilterCount = 5;
 constexpr size_t kQueryMax = 40;
@@ -70,7 +70,7 @@ inline const wchar_t* state_label(State s) {
 
 inline bool is_problem(State s) { return s == State::Failed || s == State::Faulted || s == State::Skipped || s == State::Missing; }
 
-// The switch of a row: on, off, or a mark that something is wrong. A new package counts as on (it is enabled by default, D15).
+// The switch of a row: on, off, or a mark that something is wrong. A new package counts as on (it is enabled by default).
 inline const wchar_t* switch_label(State s) {
     if (is_problem(s)) return L"[ ! ]";
     return (s == State::Loaded || s == State::New) ? L"[ON ]" : L"[OFF]";
@@ -123,7 +123,7 @@ struct View {
     int rows = 8;                // how many rows fit; the layout sets it
     int info_first = 0;          // the first line of the details drawn (scroll)
 
-    // Recomputes `shown` after the mods, the filter or the query changed. New packages sit at the top (D15); the rest keep the
+    // Recomputes `shown` after the mods, the filter or the query changed. New packages sit at the top; the rest keep the
     // loader's order. The selection stays while its mod is shown, else it moves to the first row.
     void rebuild() {
         shown.clear();

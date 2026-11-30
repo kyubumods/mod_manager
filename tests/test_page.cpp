@@ -1,4 +1,4 @@
-// Task 5.5: the page shell's layout and state machine (the drawing is only checked in the game).
+// The page shell's layout and state machine (the drawing is only checked in the game).
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 
@@ -124,7 +124,7 @@ TEST_CASE("a tab click closes the menu; the page opens on My mods with nothing o
     CHECK(s.tab == 0);
 }
 
-TEST_CASE("the apply button's label follows D2 and D14") {
+TEST_CASE("the apply button's label says whether a restart follows") {
     CHECK(std::wstring(page::State::apply_label(false)) == L"APPLY");
     CHECK(std::wstring(page::State::apply_label(true)) == L"APPLY & RESTART");
 }

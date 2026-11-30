@@ -1,4 +1,4 @@
-// The settings form of the details (design D9): what the page shows for a mod's options and how a click, an arrow or a typed
+// The settings form of the details: what the page shows for a mod's options and how a click, an arrow or a typed
 // character changes a draft value. No game calls here, so unit tests cover it. The glue (main.cpp) fills a Form from mods_option_get,
 // validates each draft with mods_option_check and draws the rows this header lays out. Text is UTF-8; values are the loader's own
 // text (strings without their quotes), so a draft goes to mods_option_check and mods_option_set as it is.

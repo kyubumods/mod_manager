@@ -1,4 +1,4 @@
-// Task 5.3: text::fit cuts a string to a width with "..." (the font itself is only checked in the game).
+// text::fit cuts a string to a width with "..." (the measuring itself is only checked in the game).
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 
@@ -22,13 +22,6 @@ TEST_CASE("fit cuts to the longest prefix with dots that fits") {
 TEST_CASE("fit gives an empty string when even the dots do not fit") {
     CHECK(text::fit(L"ABCDEFGH", 20.0f, w) == L"");
     CHECK(text::fit(L"ABCDEFGH", 30.0f, w) == L"...");
-}
-
-TEST_CASE("GameString uses the buffer up to 7 characters and a pointer beyond") {
-    const std::wstring a = L"ABCDEFG", b = L"ABCDEFGH";
-    text::GameString ga(a.data(), a.size()), gb(b.data(), b.size());
-    CHECK(ga.size == 7); CHECK(ga.capacity == 7); CHECK(ga.buf[6] == L'G');
-    CHECK(gb.size == 8); CHECK(gb.ptr == b.data());
 }
 
 TEST_CASE("wrap_capped keeps all the lines when they fit the cap") {

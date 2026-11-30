@@ -1,4 +1,4 @@
-// Applying a modpack and going back (design D7). Pure, so unit tests cover it; the glue (main.cpp) downloads, queues and
+// Applying a modpack and going back. Pure, so unit tests cover it; the glue (main.cpp) downloads, queues and
 // restarts.
 //
 // - `pack_work` turns a pack's plan into what Apply modpack does: the queue (installs from kyubu\staging\, enables, disables, and the

@@ -1,4 +1,4 @@
-// The checks of a downloaded zip before it is staged (design D6): mod.toml at the root or in one top-level folder, with the
+// The checks of a downloaded zip before it is staged: mod.toml at the root or in one top-level folder, with the
 // id and version the index promised; no entry with an absolute path, a drive or a ".." part; the unpacked size under 512 MB. Pure
 // (miniz only), so unit tests cover it. The loader checks the id and version again when it installs the zip at boot.
 #pragma once

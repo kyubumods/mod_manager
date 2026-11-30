@@ -1,4 +1,4 @@
-// The catalog side of the page (design D5, D9): the Install tab's list and details, the Verified / Unverified mark of an
+// The catalog side of the page: the Install tab's list and details, the Verified / Unverified mark of an
 // installed package, and the "update to" of a My mods row. Pure: the glue (main.cpp) passes in the index, the installed versions and
 // the package hashes, so unit tests cover it.
 #pragma once
@@ -101,7 +101,7 @@ struct Verdict {
     std::wstring reason;   // for Unverified
 };
 
-// D5's table. `ix` is null when no signed index is known: the mark stays Unknown ("Not checked").
+// The mark of an installed package from its id and hash. `ix` is null when no signed index is known: the mark stays Unknown ("Not checked").
 inline Verdict mark_of(const cindex::Index* ix, const std::string& id, const std::string& sha256_hex) {
     Verdict v;
     if (!ix) return v;

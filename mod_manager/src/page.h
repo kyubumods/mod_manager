@@ -1,4 +1,4 @@
-// The Mods page shell (design D9): where each piece sits for a window size, and the page's small state machine (tabs,
+// The Mods page shell: where each piece sits for a window size, and the page's small state machine (tabs,
 // the Actions menu, the confirmation frame, BACK and Escape). No game calls here, so unit tests cover it. Rectangles are in window
 // pixels; the glue in main.cpp places the cloned nodes with them and draws the text over them.
 #pragma once
@@ -18,7 +18,7 @@ constexpr float kMargin = 20.0f;      // window edge to the frame; BACK sits at 
 constexpr float kPad = 12.0f;         // frame edge to its content
 constexpr float kGap = 12.0f;
 constexpr float kTextIndent = 30.0f;   // a frame's edge to the text inside it
-// The game's plates are at least 67 px tall: setSize with a smaller height reads back 67 (replay mod-page run 2).
+// The game's plates are at least 67 px tall: setSize with a smaller height reads back 67.
 constexpr float kPlateH = 67.0f;
 constexpr float kTabW = 150.0f, kTabH = 62.0f;   // frames, not plates (a plate is 67): a frame's corners make it about 62 at the least
 constexpr float kSubW = 170.0f;   // MODS and MODPACKS, the sub-tabs of INSTALL
@@ -122,7 +122,7 @@ struct State {
     bool menu = false;      // the Actions menu
     bool typing = false;    // the search box has the keyboard
     bool confirm = false;   // "discard the changes?"
-    int pending = 0;        // collected changes other than options (sections 6 to 8 add them)
+    int pending = 0;        // collected changes other than options
     int options = 0;        // option values that differ from the ones in use, counted by the settings forms
     int changes() const { return pending + options; }
 
@@ -136,7 +136,7 @@ struct State {
         if (confirm) return;
         request_close();
     }
-    // Escape closes the topmost thing only: the confirmation, else the menu, else the search box's focus, else the page (D9).
+    // Escape closes the topmost thing only: the confirmation, else the menu, else the search box's focus, else the page.
     void escape() {
         if (confirm) confirm = false;
         else if (menu) menu = false;
@@ -165,7 +165,7 @@ struct State {
     void menu_done() { menu = false; }
     void confirm_yes() { confirm = false; pending = 0; open = false; menu = false; typing = false; }
     void confirm_no() { confirm = false; }
-    // One text for the change bar's button: options apply at once, everything else needs a restart (D2, D14). 6.4 uses it.
+    // One text for the change bar's button: options apply at once, everything else needs a restart.
     static const wchar_t* apply_label(bool restart_needed) { return restart_needed ? L"APPLY & RESTART" : L"APPLY"; }
 };
 

@@ -1,7 +1,7 @@
-// Task 7.3: the checks of a downloaded zip before it is staged (design D6, spec "Download integrity"). The zips are built in memory
+// The checks of a downloaded zip before it is staged. The zips are built in memory
 // with miniz's writer; the fixture catalog's own zips are checked from disk.
 // Build: -I mods-gameplay/mod_manager/src -I third_party/miniz -I third_party/doctest, with third_party/miniz/miniz.c compiled as C.
-// Run from the repository root (it opens tests/fixtures/catalog/mods/...).
+// Run from the Kyubu repository's root (it opens tests/fixtures/catalog/mods/...).
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 

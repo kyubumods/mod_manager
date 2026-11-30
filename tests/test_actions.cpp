@@ -1,4 +1,4 @@
-// Task 6.4: the collected changes, the Actions menu rows, the ops Apply queues and the undo record.
+// The collected changes, the Actions menu rows, the ops Apply queues and the undo record.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 
@@ -176,7 +176,7 @@ TEST_CASE("the undo record round trips") {
     CHECK(o2.empty());
 }
 
-// --- Task 7.3: downloads ------------------------------------------------------------------------------------------------------
+// --- downloads ----------------------------------------------------------------------------------------------------------------
 
 namespace {
 

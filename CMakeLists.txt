@@ -6,7 +6,7 @@ kyubu_native_mod(gameplay-mods ${CMAKE_CURRENT_SOURCE_DIR} mod_manager mod_manag
 target_include_directories(mod_manager PRIVATE ${CMAKE_SOURCE_DIR}/loader/src)
 target_link_libraries(mod_manager PRIVATE shell32 winhttp monocypher miniz)
 target_include_directories(mod_manager PRIVATE ${TP}/json ${TP}/monocypher)
-# The fixture catalog is signed with tests/fixtures/catalog-src/test.key, so replays and tests need KYUBU_MM_TEST_KEY (mod_manager/src/keys.h).
+# The fixture catalog is signed with tests/fixtures/catalog-src/test.key, so tests need KYUBU_MM_TEST_KEY (mod_manager/src/keys.h).
 # Release guard: a release configure must say -DKYUBU_RELEASE=ON -DKYUBU_MM_TEST_KEY=OFF, or it stops here.
 # `kcat release` and scripts/package.py also refuse a DLL that holds the test key's bytes.
 option(KYUBU_RELEASE "Configure for a release: the test public key must be off" OFF)

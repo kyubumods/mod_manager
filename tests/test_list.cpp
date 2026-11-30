@@ -1,4 +1,4 @@
-// Task 6.1: the My mods list, its filters, search, selection, scroll and the lines of the details (no game calls).
+// The My mods list, its filters, search, selection, scroll and the lines of the details (no game calls).
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 

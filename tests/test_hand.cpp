@@ -1,4 +1,4 @@
-// Task 6.5: the set of mods that arrived by hand.
+// The set of mods that arrived by hand.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 

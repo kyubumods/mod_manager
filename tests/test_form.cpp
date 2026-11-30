@@ -1,4 +1,4 @@
-// Task 6.3: the settings form's model: kinds, steps, drafts, validation, rows and clicks (the drawing is only checked in the game).
+// The settings form's model: kinds, steps, drafts, validation, rows and clicks (the drawing is only checked in the game).
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 

@@ -1,4 +1,4 @@
-// The collected changes of the My mods tab (design D2, D8, D14): what the Actions menu offers for a mod, what a click on a row
+// The collected changes of the My mods tab: what the Actions menu offers for a mod, what a click on a row
 // collects (enable, disable with the mods that need it, delete), the ops that Apply queues, and the record that Undo last apply reads.
 // No game calls here, so unit tests cover it. The glue (main.cpp) turns the ops into mods_queue calls and the options into
 // mods_option_set calls.
@@ -15,7 +15,7 @@
 
 namespace actions {
 
-// What the planner does not know about a package. The backup name of a deleted one is "<id>-<version>", plus ".zip" for a zip (D2).
+// What the planner does not know about a package. The backup name of a deleted one is "<id>-<version>", plus ".zip" for a zip.
 struct Pkg {
     std::string version;
     bool zip = false;

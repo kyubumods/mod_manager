@@ -1,5 +1,5 @@
-// The public keys that may sign a catalog index (design D5). `kcat keygen` prints the array for the real key.
-// KYUBU_MM_TEST_KEY adds the key of tests/fixtures/catalog-src/test.key so replays and unit tests can read the fixture catalog;
+// The public keys that may sign a catalog index. `kcat keygen` prints the array for the real key.
+// KYUBU_MM_TEST_KEY adds the key of tests/fixtures/catalog-src/test.key so that tests can read the fixture catalog;
 // a release build must leave it out (-DKYUBU_MM_TEST_KEY=OFF).
 #pragma once
 

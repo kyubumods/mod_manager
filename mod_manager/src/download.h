@@ -1,4 +1,4 @@
-// Downloads (design D6): one worker thread fetches the queued packages one at a time into
+// Downloads: one worker thread fetches the queued packages one at a time into
 // kyubu\staging\<id>-<version>.zip.part, from an https:// catalog with WinHTTP or from a file:/// folder (tests), hashing as it writes.
 // The part file is renamed to <id>-<version>.zip only when its size and SHA-256 equal the index's and the zip passes zipcheck;
 // otherwise it is deleted and the item says why. Cancel deletes the part file and every staged file of the list.

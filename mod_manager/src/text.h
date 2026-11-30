@@ -1,76 +1,14 @@
-// Text for the Mods page (design D10): the game's font through plasma::ScalableFont, the width of a string, and a
-// string cut to fit a width. The font is the player's own copy, read from the running game; nothing of it is stored here.
+// Text for the Mods page: its sizes, and strings cut or wrapped to fit a width that the caller measures.
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
-#include <cstring>
 #include <string>
 #include <vector>
 
-#include "style.h"
-
 namespace text {
 
-// The game's std::wstring (MSVC 2012): 8 wchar_t of buffer or, past 7 characters, a pointer in the first four bytes; then size
-// and capacity. `GameString` points at the caller's std::wstring, which must outlive the use.
-struct GameString {
-    union {
-        wchar_t buf[8];
-        const wchar_t* ptr;
-    };
-    uint32_t size;
-    uint32_t capacity;
-    GameString(const wchar_t* s, size_t n) {
-        std::memset(buf, 0, sizeof buf);
-        size = static_cast<uint32_t>(n);
-        if (n < 8) {
-            std::memcpy(buf, s, n * sizeof(wchar_t));
-            capacity = 7;
-        } else {
-            ptr = s;
-            capacity = static_cast<uint32_t>(n);
-        }
-    }
-};
-
-// plasma::ScalableFont, thiscall. measureText has six stack arguments and `ret 0x18`.
-using DrawTextFn = void(__attribute__((thiscall)) *)(void* font, const void* text, float x, float y, float size, float outline, float glyph_space,
-                                                      float line_space, float wrap, const float* fill, const float* outline_colour,
-                                                      const float* third_colour, int flags, int snap);
-using MeasureTextFn = void(__attribute__((thiscall)) *)(void* font, const void* text, float* out_min, float* out_max, uint32_t align_flags,
-                                                         int32_t start, int32_t whole_line);
-
-constexpr uint32_t kFontBaseSize = 0xE0;   // float: the size the glyph advances are in; drawText scales by size / this
-constexpr float kTitleSize = 24.0f;        // design D10
+constexpr float kTitleSize = 24.0f;        // the page's title
 constexpr float kBodySize = 18.0f;
-
-struct Font {
-    void* font = nullptr;
-    DrawTextFn draw = nullptr;
-    MeasureTextFn measure = nullptr;
-
-    // Width in pixels of one line at `size`.
-    float width(const wchar_t* s, size_t n, float size) const {
-        if (!font || !measure || n == 0) return 0.0f;
-        GameString g(s, n);
-        float lo[2] = {0, 0}, hi[2] = {0, 0};
-        measure(font, &g, lo, hi, 0, -1, 1);
-        const float base = *reinterpret_cast<const float*>(reinterpret_cast<uintptr_t>(font) + kFontBaseSize);
-        return base > 0.0f ? hi[0] * size / base : 0.0f;
-    }
-    float width(const std::wstring& s, float size) const { return width(s.data(), s.size(), size); }
-
-    // The game draws text twice: a black outline, then the fill. `x` is the left end at flags 0, the middle at flags 1.
-    void draw_line(const wchar_t* s, size_t n, float x, float y, float size, unsigned rgb, int flags = 0) const {
-        if (!font || !draw || n == 0) return;
-        const float outline[4] = {0, 0, 0, 1}, zero[4] = {0, 0, 0, 0};
-        const float fill[4] = {((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f, 1.0f};
-        GameString g(s, n);
-        draw(font, &g, x, y, size, 4.0f, 0.0f, 0.0f, 0.0f, outline, outline, zero, flags, 1);   // the outline
-        draw(font, &g, x, y, size, 0.0f, 0.0f, 0.0f, 0.0f, fill, zero, zero, flags, 1);         // the fill
-    }
-};
 
 // The longest prefix of `s` that fits in `max_width` with "..." after it, or `s` whole when it fits. `width_of(wstring)` gives
 // a width; it is monotone enough that a binary search on the length finds the cut.

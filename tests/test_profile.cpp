@@ -1,6 +1,6 @@
-// Task 8.2: Apply modpack and Restore (design D7), no game calls: the work a pack's plan turns into, the "Before" profile, and the
+// Apply modpack and Restore, no game calls: the work a pack's plan turns into, the "Before" profile, and the
 // restore plan from what is still installed or kept in kyubu\backup\.
-// Build like test_packs.cpp: -DKYUBU_MM_TEST_KEY, the monocypher objects, -I loader/src, loader/src/mods/semver.cpp and plan.cpp.
+// Build like test_packs.cpp: -DKYUBU_MM_TEST_KEY, monocypher, -I loader/src, loader/src/mods/semver.cpp and plan.cpp.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 

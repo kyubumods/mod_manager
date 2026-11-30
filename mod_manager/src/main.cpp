@@ -1,23 +1,22 @@
-// ModManager (change add-mod-manager): the package. It checks at load that every game entry the page needs
-// resolves, and logs the ones that do not (then there is no Mods row). The Mods row (D11): the mod rewrites the game's "Exit" label
-// to "Mods", so the game draws, hovers (hover 2) and clicks its third row; a mid hook at drawEndSite turns that hover into 3, draws
-// Exit again below it (or in the bottom-left corner of a short window) as hover 4, and acts on both clicks.
+// ModManager: a Mods page on the title screen, built with Kyubu's interface calls.
 //
-// The page shell (design D9): a click on Mods opens a page of nodes cloned from the game's own (blackwidget frames, the
-// character-creation Back button for every button; the way of the dev mod start_menu_row). The clones are made once at the
-// update site `startMenuShownSite`, which also hides the logo, places the clones for the window size, tests the queued clicks with
-// getCursor and Escape, and keeps `page::State` (page.h). The page's text is drawn by the title menu's own draw, which stays
-// visible while the page is open: its three labels are blanked in .rdata (restored on close), its hover is held at -1 so a click
-// cannot start the game, and `start_menu_node` is moved to the end of `start_scene` so its text is drawn over the clones.
+// The Mods row is a title_item_add row; the loader draws it above Exit and answers its clicks.
+//
+// The page shell: a click on Mods opens a page of nodes cloned from the game's own (blackwidget frames, the
+// character-creation Back button for every button). The clones, and over them a widget of the mod's own that draws the
+// page's text in the game's font, are made once, in ui.title_update, which also hides the logo and the title rows, places
+// the clones for the window size, tests the queued clicks and Escape, and keeps `page::State` (page.h).
 // The settings forms (form.h) are read with mods_option_get when a mod is first selected and are drawn under its details.
-// The Actions menu and the change bar (actions.h): Enable/Disable (with the mods that need it), Reset options, Delete (after a
-// box) and Undo last apply; APPLY writes the option drafts at once (mods_option_set), queues the other changes (mods_queue) and restarts.
+// The Actions menu and the change bar (actions.h): Enable/Disable (with the mods that need it), Reset options, Delete (after
+// a box) and Undo last apply; APPLY writes the option drafts at once (mods_option_set), queues the other changes
+// (mods_queue) and restarts.
 // Downloads (download.h): the Download and Update rows plan the dependencies (actions::download), the worker stages the
 // zips in kyubu\staging\, a failure drops that download with its dependencies, and Apply & restart queues the installs.
 // Modpacks (packs.h, profile.h): Apply modpack downloads the pack's pinned versions as one group, saves the local
-// profile "Before <pack>", queues the installs, enables, disables and the options of downloaded mods, sets the other options at once
-// and restarts; a profile's Restore puts its mods (from kyubu\backup\ when another version is installed) and options back.
-// Console: mod_manager:state, mod_manager:pending <n> (a stand-in for collected changes), mod_manager:texttest.
+// profile "Before <pack>", queues the installs, enables, disables and the options of downloaded mods, sets the other options
+// at once and restarts; a profile's Restore puts its mods (from kyubu\backup\ when another version is installed) and
+// options back.
+// Console: mod_manager:state, mod_manager:pending <n>, mod_manager:rescan, mod_manager:catalog.
 #include <windows.h>
 #include <shellapi.h>
 
@@ -43,92 +42,27 @@
 #include "page.h"
 #include "plan.h"
 #include "profile.h"
-#include "row.h"
 #include "style.h"
 #include "text.h"
 
 namespace {
 
-// Every game entry that the Mods row and the page call or hook.
-const char* const kSymbols[] = {
-    "cube::StartMenuWidget::drawEndSite",
-    "cube::GameController::startMenuShownSite",
-    "cube::game_controller",
-    "plasma::FontEngine::getFont",
-    "plasma::ScalableFont::drawText",
-    "plasma::ScalableFont::measureText",
-    "plasma::Widget::getCursor",
-    "plasma::Widget::getWidth",
-    "plasma::Widget::setPosition",
-    "plasma::Widget::setSize",
-    "plasma::Widget::getSizeWidth",
-    "plasma::Widget::getSizeHeight",
-    "plasma::Node::clone",
-    "plasma::Node::setText",
-    "plasma::Node::findChild",
-    "plasma::Node::setParent",
-};
-
 kyubu::Mod* g_mod = nullptr;
-text::Font g_fns;   // the function pointers; `font` is set at each draw
 
-using GetCursorFn = void(__attribute__((thiscall)) *)(void* widget, float* out_xy);
-using GetWidthFn = float(__attribute__((thiscall)) *)(void* widget);
-GetCursorFn g_get_cursor = nullptr;
-GetWidthFn g_get_width = nullptr;
-
-constexpr uint32_t kHoverOffset = 0x160;   // cube::StartMenuWidget.hover
-constexpr uint32_t kQuitOffset = 0x1A0;    // cube::GameController.quit_requested (u8)
-constexpr uint32_t kWindowW = 0x11C, kWindowH = 0x120;   // cube::GameController window size
-constexpr uint32_t kExitLabelRva = 0x71A204 - 0x400000;  // the wide string literal "Exit", used only by the start menu's draw
-constexpr DWORD kRecentMs = 500;           // a draw this long ago still counts as "the menu is showing"
-constexpr int kHoverMods = 3, kHoverExit = 4;
-
-volatile uint32_t g_draws = 0, g_mods_clicks = 0, g_exit_clicks = 0, g_page_requests = 0;
-volatile int g_hover_seen = -1;
-volatile DWORD g_last_draw_tick = 0;
-volatile uintptr_t g_widget = 0;
-volatile int g_corner = 0;
-uintptr_t g_gc_global = 0;
-
-uintptr_t game_controller() {
-    uint32_t gc = 0;
-    if (!g_gc_global || g_mod->api()->mem_read(g_gc_global, &gc, sizeof gc) != KY_OK) return 0;
-    return gc;
-}
+volatile uint32_t g_mods_clicks = 0, g_page_requests = 0;
 
 // --- the page ---------------------------------------------------------------------------------------------------------
 
-constexpr uint32_t kStartScene = 0x800874;      // cube::GameController.start_scene
-constexpr uint32_t kLogo = 0x800878;            // cube::GameController.logo
-constexpr uint32_t kStartMenuNode = 0x800918;   // cube::GameController.start_menu_node
-constexpr uint32_t kBlackwidget = 0x8008C8;     // cube::GameController.blackwidget_template
-constexpr uint32_t kCreationBack = 0x80099C;    // cube::GameController.creation_back_button
-constexpr uint32_t kNodeDisplay = 0x3C, kNodeWidget = 0x40;   // plasma::Node.display, widget
-constexpr uint32_t kDisplayKey = 0x68, kDisplayValues = 0x94; // plasma::Display.key, visible_values
-// The three wide literals the title menu draws ("Start Game", "Options", and "Exit" which row.h's rewrite made "Mods"): their first
-// character is zeroed while the page is open, so the menu draws nothing of its own.
-constexpr uint32_t kLabelRvas[3] = {0x71A1DC - 0x400000, 0x71A1F4 - 0x400000, kExitLabelRva};
 constexpr int kMenuRows = 4;
 constexpr float kButtonTextSize = 22.0f;   // DISCARD and APPLY, drawn by the page
 constexpr float kFilterArrowZone = 56.0f;  // the filter picker's arrows: a click this near the left or right end steps it
 constexpr float kInfoPitch = 26.0f;        // one line of the details
-
-using CloneFn = void*(__attribute__((thiscall)) *)(void* node, void* parent);
-using SetTextFn = void(__attribute__((thiscall)) *)(void* node, const void* text);
-using SetParentFn = void(__attribute__((thiscall)) *)(void* node, void* parent);
-using SetXYFn = void(__attribute__((thiscall)) *)(void* widget, float x, float y, int update);
-using GetSizeFn = float(__attribute__((thiscall)) *)(void* widget);
-
-CloneFn g_clone = nullptr;
-SetTextFn g_set_text = nullptr;
-SetParentFn g_set_parent = nullptr;
-SetXYFn g_set_position = nullptr, g_set_size = nullptr;
-GetSizeFn g_size_w = nullptr, g_size_h = nullptr;
+constexpr float kTextOutline = 4.0f;       // the black edge of the game's menu text
 
 struct Nodes {
-    void *back = nullptr, *frame = nullptr, *tab[2] = {nullptr, nullptr}, *sub[2] = {nullptr, nullptr}, *list = nullptr, *search = nullptr, *details = nullptr, *bar = nullptr;
-    void *discard = nullptr, *apply = nullptr, *actions = nullptr, *menu = nullptr, *confirm = nullptr, *yes = nullptr, *no = nullptr;
+    uintptr_t back = 0, frame = 0, tab[2] = {0, 0}, sub[2] = {0, 0}, list = 0, search = 0, details = 0, bar = 0;
+    uintptr_t discard = 0, apply = 0, actions = 0, menu = 0, confirm = 0, yes = 0, no = 0;
+    uintptr_t text = 0;   // the widget that draws the page's text, over the clones
 };
 Nodes g_n;
 page::State g_state;
@@ -160,12 +94,12 @@ page::Rect g_tip_rect;                       // where that row was drawn and whe
 volatile uint32_t g_form_clicks = 0, g_apply_blocked = 0;
 std::vector<ChipHit> g_chip_hits;   // the dependency chips drawn last frame that a click selects
 volatile unsigned g_chars[32];
-volatile int g_char_head = 0, g_char_tail = 0;   // the typed characters waiting for the update hook
+volatile int g_char_head = 0, g_char_tail = 0;   // the typed characters waiting for ui.title_update
 volatile int g_backspaces = 0, g_wheel = 0;
-bool g_page_ok = false;   // every page symbol resolved and the update site is hooked
+bool g_row_tried = false;   // the title row is added at the first ui.title_update
 bool g_built = false;
-bool g_labels_blank = false;
-wchar_t g_third_char = L'E';   // the third label's real first character: 'M' once the row rewrote it, else 'E'
+bool g_rows_hidden = false;
+uint32_t g_shown_bits = 0;   // which nodes are shown, so that only a change is written
 volatile bool g_open_request = false, g_click_pending = false, g_escape_pending = false;
 volatile int g_build_failed = 0;
 bool g_options_invalid = false;
@@ -186,60 +120,15 @@ bool g_confirm_delete = false;
 std::string g_delete_id;
 std::wstring g_delete_name;
 std::string g_notice;
-int g_stub_pending = 0;   // mod_manager:pending, a stand-in for more changes
+int g_stub_pending = 0;   // mod_manager:pending: a test count added to the changes
 volatile uint32_t g_applies = 0, g_undos = 0;
 
 // Mods put into mods\ by hand: packages the rescan found (state New) wait for the restart; the ids seen arriving by hand stay
 // marked Unverified. The page rescans when it opens and when the game window gets the focus back.
 int g_new_count = 0;
 volatile bool g_rescan_request = false;
-bool g_was_active = false;
 volatile uint32_t g_rescans = 0, g_folder_clicks = 0;
 page::Rect g_open_rect;   // the Open mods folder text drawn last frame
-
-int32_t* visible_word(void* node) {
-    const uintptr_t display = *reinterpret_cast<uintptr_t*>(reinterpret_cast<uintptr_t>(node) + kNodeDisplay);
-    if (!display) return nullptr;
-    const int32_t key = *reinterpret_cast<int32_t*>(display + kDisplayKey);
-    int32_t* values = *reinterpret_cast<int32_t**>(display + kDisplayValues);
-    return values ? values + key : nullptr;
-}
-void set_visible(void* node, bool on) {
-    if (int32_t* w = node ? visible_word(node) : nullptr) *w = on ? 1 : 0;
-}
-void* widget_of(void* node) { return node ? *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(node) + kNodeWidget) : nullptr; }
-uintptr_t field(uintptr_t gc, uint32_t off) { return *reinterpret_cast<uintptr_t*>(gc + off); }
-
-bool cursor_in(void* node) {
-    void* w = widget_of(node);
-    if (!w) return false;
-    float c[2] = {-1.0f, -1.0f};
-    g_get_cursor(w, c);
-    return c[0] >= 0.0f && c[1] >= 0.0f && c[0] < g_size_w(w) && c[1] < g_size_h(w);
-}
-
-// The cursor in window pixels: the page's frame node sits at a known place under the scene.
-bool screen_cursor(float& x, float& y) {
-    void* w = widget_of(g_n.frame);
-    if (!w) return false;
-    float c[2] = {-1.0f, -1.0f};
-    g_get_cursor(w, c);
-    x = c[0] + g_layout.frame.x;
-    y = c[1] + g_layout.frame.y;
-    return true;
-}
-
-void set_label(void* node, const wchar_t* s) {
-    text::GameString g(s, std::wcslen(s));
-    g_set_text(node, &g);
-}
-
-void place(void* node, const page::Rect& r) {
-    void* w = widget_of(node);
-    if (!w) return;
-    g_set_size(w, r.w, r.h, 1);
-    g_set_position(w, r.x, r.y, 1);
-}
 
 std::wstring widen(const char* s) {
     if (!s || !*s) return L"";
@@ -251,7 +140,83 @@ std::wstring widen(const char* s) {
     return w;
 }
 
-// Reads every package of the mods folder (mods_get) into the list. Called when the page opens.
+std::string utf8_of(const std::wstring& w);
+
+void set_visible(uintptr_t node, bool on) {
+    if (node) g_mod->ui_node_set_visible(node, on);
+}
+
+bool node_size(uintptr_t node, float& w, float& h) {
+    KyubuUiTransform t = {};
+    t.size = sizeof t;
+    if (!node || g_mod->ui_node_transform_get(node, &t) != KY_OK || !(t.fields & KY_UI_SIZE)) return false;
+    w = t.width;
+    h = t.height;
+    return true;
+}
+
+bool cursor_in(uintptr_t node) {
+    float x = -1.0f, y = -1.0f, w = 0.0f, h = 0.0f;
+    if (!node_size(node, w, h) || g_mod->ui_node_cursor(node, &x, &y) != KY_OK) return false;
+    return x >= 0.0f && y >= 0.0f && x < w && y < h;
+}
+
+// The cursor in window pixels: the page's frame node sits at a known place under the scene.
+bool screen_cursor(float& x, float& y) {
+    float cx = -1.0f, cy = -1.0f;
+    if (!g_n.frame || g_mod->ui_node_cursor(g_n.frame, &cx, &cy) != KY_OK) return false;
+    x = cx + g_layout.frame.x;
+    y = cy + g_layout.frame.y;
+    return true;
+}
+
+void set_label(uintptr_t node, const char* s) { g_mod->ui_node_set_text(node, nullptr, s); }
+
+void place(uintptr_t node, const page::Rect& r) {
+    KyubuUiTransform t = {};
+    t.size = sizeof t;
+    t.fields = KY_UI_CORNER | KY_UI_SIZE;
+    t.left = r.x;
+    t.top = r.y;
+    t.width = r.w;
+    t.height = r.h;
+    g_mod->ui_node_transform_set(node, t);
+}
+
+// Text in the game's font. Both calls take up to 255 bytes: a longer string is measured in pieces and drawn cut.
+struct Font {
+    static constexpr size_t kPiece = 80;   // characters: at most 240 bytes of UTF-8
+
+    float width(const wchar_t* s, size_t n, float size) const {
+        float total = 0.0f;
+        for (size_t at = 0; at < n; at += kPiece) {
+            const std::string piece = utf8_of(std::wstring(s + at, std::min(kPiece, n - at)));
+            float w = 0.0f;
+            if (g_mod->ui_text_width(piece.c_str(), size, &w) == KY_OK) total += w;
+        }
+        return total;
+    }
+    float width(const std::wstring& s, float size) const { return width(s.data(), s.size(), size); }
+
+    // `x` is the left end at flags 0, the middle at flags 1; `y` is the baseline. Window pixels.
+    void draw_line(const wchar_t* s, size_t n, float x, float y, float size, unsigned rgb, int flags = 0) const {
+        if (n == 0) return;
+        std::string u = utf8_of(std::wstring(s, n));
+        if (u.size() > 255) u = utf8_of(std::wstring(s, std::min(kPiece, n)));
+        KyubuUiText t = {};
+        t.size = sizeof t;
+        t.flags = (flags & 1) ? KY_UI_CENTRE_X : 0;
+        t.text = u.c_str();
+        t.x = x;
+        t.y = y;
+        t.text_size = size;
+        t.outline = kTextOutline;
+        t.rgba = (rgb << 8) | 0xFF;
+        g_mod->ui_text_draw(t);
+    }
+};
+
+// kyubu\data\mod_manager\by-hand.txt: the ids of the mods put into mods\ by hand ("" when there is no data folder).
 std::string hand_path() {
     char dir[300] = {};
     if (g_mod->api()->mod_data_dir(g_mod->handle(), dir, sizeof dir) != KY_OK) return "";
@@ -280,6 +245,7 @@ void write_hand(const std::set<std::string>& ids) {
 
 void load_profiles();
 
+// Reads every package of the mods folder (mods_get) into the list: when the page opens, and again at a rescan.
 // `rescan` first asks the loader for the packages added to or removed from mods\ since boot; `keep_changes` keeps what the page collected
 // (a rescan while the page is open).
 void refresh_mods(bool rescan = true, bool keep_changes = false) {
@@ -306,10 +272,6 @@ void refresh_mods(bool rescan = true, bool keep_changes = false) {
         std::memset(&in, 0, sizeof in);
         in.size = sizeof in;
         if (api->mods_get(g_mod->handle(), i, &in) != KY_OK) continue;
-        {
-            uint8_t h[32];
-            if (api->mods_package_hash(g_mod->handle(), in.id, h) == KY_OK) g_hashes[in.id] = browse::hex(h);
-        }
         list::Mod m;
         m.id = widen(in.id);
         m.name = in.name[0] ? widen(in.name) : m.id;
@@ -986,52 +948,64 @@ void do_action(actions::Act act) {
     }
 }
 
-bool build_page(uintptr_t gc) {
-    void* scene = reinterpret_cast<void*>(field(gc, kStartScene));
-    void* black = reinterpret_cast<void*>(field(gc, kBlackwidget));
-    void* plate = reinterpret_cast<void*>(field(gc, kCreationBack));
-    void* menu_node = reinterpret_cast<void*>(field(gc, kStartMenuNode));
-    if (!scene || !black || !plate || !menu_node) return false;
-    // creation order is draw order: frames first, then what sits on them, the menu's overlays last
-    Nodes n;
-    n.back = g_clone(plate, scene);
-    n.frame = g_clone(black, scene);
-    n.tab[0] = g_clone(black, scene);   // tabs and ACTIONS are frames: a plate is never shorter than 67 px, a frame can be any height
-    n.tab[1] = g_clone(black, scene);
-    n.sub[0] = g_clone(black, scene);
-    n.sub[1] = g_clone(black, scene);
-    n.list = g_clone(black, scene);
-    n.search = g_clone(black, scene);
-    n.details = g_clone(black, scene);
-    n.bar = g_clone(black, scene);
-    n.discard = g_clone(plate, scene);
-    n.apply = g_clone(plate, scene);
-    n.actions = g_clone(black, scene);
-    n.menu = g_clone(black, scene);
-    n.confirm = g_clone(black, scene);
-    n.yes = g_clone(plate, scene);
-    n.no = g_clone(plate, scene);
-    void* all[] = {n.back, n.frame, n.tab[0], n.tab[1], n.sub[0], n.sub[1], n.list, n.search, n.details, n.bar, n.discard, n.apply, n.actions, n.menu, n.confirm, n.yes, n.no};
-    for (void* node : all)
-        if (!node || !widget_of(node)) return false;
-    g_n = n;
-    set_label(n.discard, L"");   // DISCARD and APPLY are drawn by the page, larger than the plate's own text
-    set_label(n.apply, L"");
-    set_label(n.yes, L"YES");
-    set_label(n.no, L"NO");
-    // the text is drawn by the title menu's draw: its node goes last, so the clones are drawn before it
-    g_set_parent(menu_node, scene);
-    return true;
+void KYUBU_CALL draw_text_widget(const KyubuUiDraw* draw, void*);
+
+uintptr_t game_node(const char* key) {
+    KyubuUiNode n = {};
+    n.size = sizeof n;
+    return g_mod->ui_node_game(key, &n) == KY_OK ? n.node : 0;
 }
 
-void write_labels(bool blank) {
-    const wchar_t orig[3] = {L'S', L'O', g_third_char};
-    for (int i = 0; i < 3; ++i) {
-        const uintptr_t at = g_mod->api()->rva_to_addr(kLabelRvas[i]);
-        const wchar_t c = blank ? 0 : orig[i];
-        if (at) g_mod->api()->mem_write(g_mod->handle(), at, &c, sizeof c);
+bool has_widget(uintptr_t node) {
+    KyubuUiNode n = {};
+    n.size = sizeof n;
+    return node && g_mod->ui_node_get(node, &n) == KY_OK && (n.flags & KY_UI_NODE_WIDGET);
+}
+
+bool build_page() {
+    const uintptr_t scene = game_node("start_scene");
+    const uintptr_t black = game_node("blackwidget_template");
+    const uintptr_t plate = game_node("creation_back_button");
+    if (!scene || !black || !plate) return false;
+    auto clone = [&](uintptr_t source) {
+        uintptr_t out = 0;
+        return g_mod->ui_node_clone(source, scene, &out) == KY_OK ? out : uintptr_t{0};
+    };
+    // creation order is draw order: frames first, then what sits on them, the text last
+    Nodes n;
+    n.back = clone(plate);
+    n.frame = clone(black);
+    n.tab[0] = clone(black);   // tabs and ACTIONS are frames: a plate is never shorter than 67 px, a frame can be any height
+    n.tab[1] = clone(black);
+    n.sub[0] = clone(black);
+    n.sub[1] = clone(black);
+    n.list = clone(black);
+    n.search = clone(black);
+    n.details = clone(black);
+    n.bar = clone(black);
+    n.discard = clone(plate);
+    n.apply = clone(plate);
+    n.actions = clone(black);
+    n.menu = clone(black);
+    n.confirm = clone(black);
+    n.yes = clone(plate);
+    n.no = clone(plate);
+    const uintptr_t all[] = {n.back, n.frame, n.tab[0], n.tab[1], n.sub[0], n.sub[1], n.list, n.search, n.details, n.bar, n.discard, n.apply, n.actions, n.menu, n.confirm, n.yes, n.no};
+    bool ok = true;
+    for (const uintptr_t node : all) {
+        set_visible(node, false);
+        ok = ok && has_widget(node);
     }
-    g_labels_blank = blank;
+    KyubuId widget = 0;
+    if (!ok || g_mod->ui_widget_create(scene, &draw_text_widget, nullptr, &n.text, &widget) != KY_OK) return false;
+    set_visible(n.text, false);
+    g_n = n;
+    g_shown_bits = 0;
+    set_label(n.discard, "");   // DISCARD and APPLY are drawn by the page, larger than the plate's own text
+    set_label(n.apply, "");
+    set_label(n.yes, "YES");
+    set_label(n.no, "NO");
+    return true;
 }
 
 void close_page() { g_state.open = false; }
@@ -1138,8 +1112,8 @@ void handle_click(const page::Layout& l) {
     }
 }
 
-// The catalog: fetched on a worker thread when the page opens, and by the console aid mod_manager:catalog. `catalog_url`
-// is the option; the aid takes a file:/// address, or mods:<folder> for a folder shipped inside an installed mod (replays).
+// The catalog: fetched on a worker thread when the page opens, and by the console command mod_manager:catalog. `catalog_url`
+// is the option; the command takes a file:/// address, or mods:<folder> for a folder inside an installed mod.
 std::string g_catalog_override;
 
 std::string catalog_url() {
@@ -1165,6 +1139,18 @@ const char* catalog_state_name(cindex::State st) {
     }
 }
 
+// The package hash of an installed mod in hex, "" when the loader cannot hash it. Asked only for the ids the catalog lists: a
+// hash reads the whole package, so hashing a big mod that has no catalog entry would only delay the page.
+// Kept until the list is read again.
+std::string hash_of(const std::string& id) {
+    auto h = g_hashes.find(id);
+    if (h != g_hashes.end()) return h->second;
+    uint8_t d[32];
+    const std::string hex = g_mod->api()->mods_package_hash(g_mod->handle(), id.c_str(), d) == KY_OK ? browse::hex(d) : "";
+    g_hashes[id] = hex;
+    return hex;
+}
+
 // Builds everything the catalog decides from the last result: the marks and updates of the installed mods, the planner's
 // catalog and the Install list. Called when the page reads the mods and when a fetch finishes. A rejected or missing index leaves the
 // marks to the by-hand rule and the Install list empty.
@@ -1179,14 +1165,13 @@ void apply_catalog() {
         have[id] = ver;
         m.update_to.clear();
         if (!ix) continue;
-        auto h = g_hashes.find(id);
-        const browse::Verdict v = browse::mark_of(ix, id, h == g_hashes.end() ? "" : h->second);
+        const browse::Verdict v = browse::mark_of(ix, id, browse::find_mod(*ix, id) ? hash_of(id) : "");
         m.mark = v.mark;
         m.mark_reason = v.reason;
         m.update_to = widen(browse::update_for(ix, id, ver, g_world.api).c_str());
     }
     g_view.rebuild();
-    for (plan::Installed& pi : g_world.installed) {   // a pack keeps an installed pinned version only when it is Verified (D7)
+    for (plan::Installed& pi : g_world.installed) {   // a pack keeps an installed pinned version only when it is Verified
         const list::Mod* m = g_view.find(widen(pi.id.c_str()));
         pi.verified = m && m->mark == list::Mark::Verified;
     }
@@ -1212,21 +1197,41 @@ void log_catalog() {
                 static_cast<unsigned>(versions), static_cast<unsigned>(l.index.packs.size()), l.message.empty() ? "" : ": ", l.message.c_str());
 }
 
-// The update site: the game has just shown the logo and the menu again. Everything that touches the scene happens here.
-void KYUBU_CALL shown_site(KyubuCpuContext*, void*) {
-    const uintptr_t gc = game_controller();
-    if (!gc) return;
-    void* scene = reinterpret_cast<void*>(field(gc, kStartScene));
-    int32_t* scene_shown = scene ? visible_word(scene) : nullptr;
-    if (!scene_shown) return;
+void KYUBU_CALL on_row_click(void*) {
+    g_mods_clicks = g_mods_clicks + 1;
+    g_page_requests = g_page_requests + 1;
+    g_open_request = true;
+    g_mod->info("mod_manager: click on Mods");
+}
+
+void add_title_row() {
+    KyubuTitleItem item = {};
+    item.size = sizeof item;
+    item.label = "Mods";
+    item.on_click = &on_row_click;
+    KyubuId id = 0;
+    const KyubuResult r = g_mod->title_item_add(item, &id);
+    if (r == KY_OK) g_mod->info("mod_manager: Mods row installed");
+    else g_mod->warn("mod_manager: could not add the title row (result %d): no Mods row", static_cast<int>(r));
+}
+
+// ui.title_update: the game has just shown the logo and the menu again. Everything that changes the scene happens here.
+void on_title_update(KyubuEvent& ev) {
+    const KyubuTitleUpdateData* d = kyubu::Mod::data<KyubuTitleUpdateData>(ev);
+    if (!d) return;
+    const bool scene_shown = d->visible != 0;
+    if (!g_row_tried) {
+        g_row_tried = true;
+        add_title_row();
+    }
 
     if (g_open_request) {
         g_open_request = false;
         if (!g_built && !g_build_failed) {
-            if (build_page(gc)) { g_built = true; g_mod->info("mod_manager: page built"); }
+            if (build_page()) { g_built = true; g_mod->info("mod_manager: page built"); }
             else { g_build_failed = 1; g_mod->warn("mod_manager: could not build the page"); }
         }
-        if (g_built && *scene_shown && !g_state.open) {
+        if (g_built && scene_shown && !g_state.open) {
             g_state.open_page();
             g_forms.clear();
             g_state.options = 0;
@@ -1238,19 +1243,12 @@ void KYUBU_CALL shown_site(KyubuCpuContext*, void*) {
             g_mod->info("mod_manager: page opened");
         }
     }
-    {
-        DWORD pid = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-        const bool active = pid == GetCurrentProcessId();
-        if (active && !g_was_active) g_rescan_request = true;   // the game window got the focus back
-        g_was_active = active;
-    }
     log_catalog();
     if (g_rescan_request) {
         g_rescan_request = false;
         if (g_state.open) refresh_mods(true, true);
     }
-    if (g_state.open && !*scene_shown) close_page();   // the start scene went away (should not happen from the page)
+    if (g_state.open && !scene_shown) close_page();   // the start scene went away (should not happen from the page)
 
     if (g_state.open && !g_state.confirm) {
         while (g_char_tail != g_char_head) {
@@ -1297,13 +1295,16 @@ void KYUBU_CALL shown_site(KyubuCpuContext*, void*) {
         if (g_state.menu) rebuild_menu();
     }
 
-    if (g_state.open) {
-        const int w = *reinterpret_cast<int32_t*>(gc + kWindowW), h = *reinterpret_cast<int32_t*>(gc + kWindowH);
+    KyubuRenderData screen = {};
+    if (g_state.open && g_mod->render_get(&screen) == KY_OK) {
+        const int w = static_cast<int>(screen.width), h = static_cast<int>(screen.height);
         const float name_w = g_name_w;
         const int menu_n = g_menu.empty() ? kMenuRows : static_cast<int>(g_menu.size());
         if (w != g_laid_w || h != g_laid_h || name_w != g_laid_name_w || menu_n != g_laid_menu_n) {
             g_laid_w = w; g_laid_h = h; g_laid_name_w = name_w; g_laid_menu_n = menu_n;
-            g_layout = page::compute(w, h, g_size_w(widget_of(g_n.back)), g_size_h(widget_of(g_n.back)), name_w, menu_n);
+            float back_w = 0.0f, back_h = 0.0f;
+            node_size(g_n.back, back_w, back_h);
+            g_layout = page::compute(w, h, back_w, back_h, name_w, menu_n);
             place(g_n.back, g_layout.back);
             place(g_n.frame, g_layout.frame);
             place(g_n.tab[0], g_layout.tab[0]);
@@ -1328,48 +1329,42 @@ void KYUBU_CALL shown_site(KyubuCpuContext*, void*) {
             place(g_n.yes, g_layout.yes);
             place(g_n.no, g_layout.no);
             g_relayouts = g_relayouts + 1;
+            float dw = 0, dh = 0, tw = 0, th = 0, aw = 0, ah = 0;
+            node_size(g_n.discard, dw, dh);
+            node_size(g_n.tab[0], tw, th);
+            node_size(g_n.actions, aw, ah);
             g_mod->info("mod_manager: layout %dx%d: back %.0fx%.0f, frame %.0f,%.0f %.0fx%.0f, tabs %.0f,%.0f, actions %.0f,%.0f %.0fx%.0f, discard %.0f,%.0f, apply %.0f,%.0f, "
                         "yes %.0f,%.0f, no %.0f,%.0f; read back: discard %.0fx%.0f, tab %.0fx%.0f, actions %.0fx%.0f", w, h, g_layout.back.w, g_layout.back.h, g_layout.frame.x, g_layout.frame.y, g_layout.frame.w,
                         g_layout.frame.h, g_layout.tab[1].x, g_layout.tab[1].y, g_layout.actions.x, g_layout.actions.y, g_layout.actions.w, g_layout.actions.h,
                         g_layout.discard.x, g_layout.discard.y, g_layout.apply.x, g_layout.apply.y, g_layout.yes.x, g_layout.yes.y, g_layout.no.x, g_layout.no.y,
-                        g_size_w(widget_of(g_n.discard)), g_size_h(widget_of(g_n.discard)), g_size_w(widget_of(g_n.tab[0])), g_size_h(widget_of(g_n.tab[0])),
-                        g_size_w(widget_of(g_n.actions)), g_size_h(widget_of(g_n.actions)));
+                        dw, dh, tw, th, aw, ah);
         }
-        if (!g_labels_blank) write_labels(true);
-        // the menu's own hover must not act on a click while the page is open
-        if (const uintptr_t widget = field(gc, kStartMenuNode) ? reinterpret_cast<uintptr_t>(widget_of(reinterpret_cast<void*>(field(gc, kStartMenuNode)))) : 0) {
-            const int32_t none = -1;
-            g_mod->api()->mem_write(g_mod->handle(), widget + kHoverOffset, &none, sizeof none);
-        }
-        set_visible(reinterpret_cast<void*>(field(gc, kLogo)), false);
+        set_visible(game_node("logo"), false);
         g_page_frames = g_page_frames + 1;
-    } else if (g_labels_blank) {
-        write_labels(false);
     }
+    if (g_state.open != g_rows_hidden && g_mod->title_items_hide(g_state.open) == KY_OK) g_rows_hidden = g_state.open;
     static bool was_open = false;
     if (was_open && !g_state.open) {
         g_closes = g_closes + 1;
         g_mod->info("mod_manager: page closed");
     }
     was_open = g_state.open;
+    if (!g_built) return;
     const page::State& s = g_state;
-    set_visible(g_n.back, s.open);
-    set_visible(g_n.frame, s.open);
-    set_visible(g_n.tab[0], s.open);
-    set_visible(g_n.tab[1], s.open);
-    set_visible(g_n.sub[0], s.open && s.tab == 1);
-    set_visible(g_n.sub[1], s.open && s.tab == 1);
-    set_visible(g_n.list, s.open);
-    set_visible(g_n.search, s.open);
-    set_visible(g_n.details, s.open);
-    set_visible(g_n.bar, s.open);
-    set_visible(g_n.discard, s.open);
-    set_visible(g_n.apply, s.open);
-    set_visible(g_n.actions, s.open);
-    set_visible(g_n.menu, s.open && s.menu);
-    set_visible(g_n.confirm, s.open && s.confirm);
-    set_visible(g_n.yes, s.open && s.confirm);
-    set_visible(g_n.no, s.open && s.confirm);
+    const struct { uintptr_t node; bool on; } show[] = {
+        {g_n.back, s.open}, {g_n.frame, s.open}, {g_n.tab[0], s.open}, {g_n.tab[1], s.open},
+        {g_n.sub[0], s.open && s.tab == 1}, {g_n.sub[1], s.open && s.tab == 1}, {g_n.list, s.open}, {g_n.search, s.open},
+        {g_n.details, s.open}, {g_n.bar, s.open}, {g_n.discard, s.open}, {g_n.apply, s.open}, {g_n.actions, s.open},
+        {g_n.menu, s.open && s.menu}, {g_n.confirm, s.open && s.confirm}, {g_n.yes, s.open && s.confirm},
+        {g_n.no, s.open && s.confirm}, {g_n.text, s.open},
+    };
+    uint32_t bits = 0, bit = 1;
+    for (const auto& e : show) {
+        if (e.on) bits |= bit;
+        if ((e.on ? bit : 0u) != (g_shown_bits & bit)) set_visible(e.node, e.on);
+        bit <<= 1;
+    }
+    g_shown_bits = bits;
 }
 
 unsigned kind_rgb(int kind) {
@@ -1385,7 +1380,7 @@ unsigned kind_rgb(int kind) {
 // One row of a settings form: a header, a note, or an option with its control. `tip_hot` says the cursor is on this option
 // although its tooltip moved the row away from the cursor; `cy` is then the cursor's height as if the row had not moved.
 template <typename LineFn, typename BlockedFn>
-void draw_form_row(const text::Font& f, LineFn&& line, form::Form& fm, const form::Row& row, float x, float y, float w, float cx, float cy,
+void draw_form_row(const Font& f, LineFn&& line, form::Form& fm, const form::Row& row, float x, float y, float w, float cx, float cy,
                    BlockedFn&& blocked, bool tip_hot) {
     const float size = text::kBodySize;
     auto wide = [&](const std::wstring& t) { return f.width(t, size); };
@@ -1439,7 +1434,7 @@ void draw_form_row(const text::Font& f, LineFn&& line, form::Form& fm, const for
 // The My mods tab: the search box, the filter picker, the count, the rows, and the selected mod's header and details.
 // `line(text, x, y, size, rgb, flags)` draws one line of window pixels; (cx, cy) is the cursor in window pixels.
 template <typename LineFn>
-void draw_list_tab(const text::Font& f, LineFn&& line, float cx, float cy, bool shop, bool pack_list) {
+void draw_list_tab(const Font& f, LineFn&& line, float cx, float cy, bool shop, bool pack_list) {
     const page::Layout& l = g_layout;
     const page::State& s = g_state;
     list::View& v = pack_list ? g_pack_view : shop ? g_cat_view : g_view;
@@ -1651,21 +1646,16 @@ void draw_list_tab(const text::Font& f, LineFn&& line, float cx, float cy, bool 
         line(tip[k].c_str(), l.info.x, slot_y(per_page - tip_n + k), size, style::kTextSecondaryRgb);
 }
 
-// The page's text, drawn from the title menu's draw (the font is bound, the transform is the widget's). Window pixels in, widget
-// pixels out. y is the text's baseline, which is about 7 px below the middle of an 18 px line (9 below at 24).
-void draw_page(const text::Font& f, void* widget, int win_w, int win_h) {
-    const float width = g_get_width(widget);
-    const float ox = (static_cast<float>(win_w) - width) * 0.5f, oy = static_cast<float>(win_h) * 0.5f + 50.0f;
+// The page's text, drawn by the page's own widget, in window pixels. y is the text's baseline, which is about 7 px below
+// the middle of an 18 px line (9 below at 24).
+void draw_page() {
+    const Font f;
     const page::Layout& l = g_layout;
     const page::State& s = g_state;
     float cx = -1, cy = -1;
-    {
-        float c[2] = {-1.0f, -1.0f};
-        g_get_cursor(widget, c);
-        if (c[0] >= 0.0f) { cx = c[0] + ox; cy = c[1] + oy; }
-    }
+    screen_cursor(cx, cy);
     auto line = [&](const wchar_t* t, float x, float y, float size, unsigned rgb, int flags = 0) {
-        f.draw_line(t, std::wcslen(t), x - ox, y - oy, size, rgb, flags);
+        f.draw_line(t, std::wcslen(t), x, y, size, rgb, flags);
     };
     auto mid = [](const page::Rect& r, float size) { return r.y + r.h * 0.5f + size * 0.38f; };
 
@@ -1734,66 +1724,19 @@ void draw_page(const text::Font& f, void* widget, int win_w, int win_h) {
     }
 }
 
-// The row's hook: after the game's three rows, with the font in edi and the widget in esi.
-void KYUBU_CALL row_site(KyubuCpuContext* ctx, void*) {
-    void* widget = reinterpret_cast<void*>(ctx->esi);
-    void* font = reinterpret_cast<void*>(ctx->edi);
-    const uintptr_t gc = game_controller();
-    if (!widget || !font || !gc) return;
-    int32_t* hover = reinterpret_cast<int32_t*>(reinterpret_cast<uintptr_t>(widget) + kHoverOffset);
-    const float width = g_get_width(widget);
-    const int win_w = *reinterpret_cast<int32_t*>(gc + kWindowW), win_h = *reinterpret_cast<int32_t*>(gc + kWindowH);
-    if (g_state.open) {   // the page: no title rows, no hover
-        *hover = -1;
-        text::Font pf = g_fns;
-        pf.font = font;
-        draw_page(pf, widget, win_w, win_h);
-        g_widget = reinterpret_cast<uintptr_t>(widget);
-        g_last_draw_tick = GetTickCount();
-        return;
-    }
-    const row::Layout lay = row::exit_layout(win_w, win_h, width);
-    float cursor[2] = {-1.0f, -1.0f};
-    g_get_cursor(widget, cursor);
-    const bool over = cursor[0] >= 0.0f && row::inside(lay, cursor[0], cursor[1]);
-    if (*hover == 2) *hover = kHoverMods;   // the game's third row now reads Mods: its click must not quit
-    else if (over) *hover = kHoverExit;
-
-    text::Font f = g_fns;
-    f.font = font;
-    f.draw_line(L"Exit", 4, lay.x, lay.y, text::kBodySize, over ? style::kTextHoverRgb : style::kTextRgb, lay.flags);
-
-    g_widget = reinterpret_cast<uintptr_t>(widget);
-    g_hover_seen = *hover;
-    g_corner = lay.corner ? 1 : 0;
-    g_last_draw_tick = GetTickCount();
-    g_draws = g_draws + 1;
+void KYUBU_CALL draw_text_widget(const KyubuUiDraw*, void*) {
+    if (g_state.open) draw_page();
 }
 
+// The page's buttons are tested in ui.title_update.
 void on_mouse(KyubuEvent& ev) {
     const KyubuMouseButtonData* d = kyubu::Mod::data<KyubuMouseButtonData>(ev);
-    if (!d || d->button != 0 || !d->down) return;
-    if (g_state.open) {   // the page's buttons are tested in the update hook
-        g_click_pending = true;
-        return;
-    }
-    // the menu is showing when the draw ran a moment ago; hover is the widget's own word
-    if (GetTickCount() - g_last_draw_tick > kRecentMs || !g_widget) return;
-    int32_t hover = -1;
-    if (g_mod->api()->mem_read(g_widget + kHoverOffset, &hover, sizeof hover) != KY_OK) return;
-    if (hover == kHoverMods) {
-        g_mods_clicks = g_mods_clicks + 1;
-        g_page_requests = g_page_requests + 1;
-        if (g_page_ok) g_open_request = true;
-        g_mod->info("mod_manager: click on Mods at %d,%d", d->x, d->y);
-    } else if (hover == kHoverExit) {
-        g_exit_clicks = g_exit_clicks + 1;
-        g_mod->info("mod_manager: click on Exit at %d,%d: quit requested", d->x, d->y);
-        if (const uintptr_t gc = game_controller()) {
-            const uint8_t one = 1;
-            g_mod->api()->mem_write(g_mod->handle(), gc + kQuitOffset, &one, 1);
-        }
-    }
+    if (d && d->button == 0 && d->down && g_state.open) g_click_pending = true;
+}
+
+void on_focus(KyubuEvent& ev) {
+    const KyubuWindowFocusData* d = kyubu::Mod::data<KyubuWindowFocusData>(ev);
+    if (d && d->active) g_rescan_request = true;   // the game window got the focus back
 }
 
 void on_key(KyubuEvent& ev) {
@@ -1827,7 +1770,7 @@ void KYUBU_CALL cmd_pending(const char* args, KyubuPrintFn print, void* ctx, voi
 }
 
 void KYUBU_CALL cmd_rescan(const char*, KyubuPrintFn print, void* ctx, void*) {
-    g_rescan_request = true;   // what the focus coming back does, for a replay (no window focus under Xvfb)
+    g_rescan_request = true;   // what the focus coming back does, without a change of window focus
     print(ctx, "mod_manager: rescan requested");
 }
 
@@ -1863,18 +1806,16 @@ void KYUBU_CALL cmd_state(const char*, KyubuPrintFn print, void* ctx, void*) {
     char sel_id[40] = "";
     for (size_t i = 0; i < g_view.selected.size() && i < sizeof sel_id - 1; ++i) sel_id[i] = static_cast<char>(g_view.selected[i]);
     std::snprintf(line, sizeof line,
-                  "mod_manager: draws=%u hover=%d corner=%d last_draw_ms_ago=%lu mods_clicks=%u exit_clicks=%u page_requests=%u "
+                  "mod_manager: mods_clicks=%u page_requests=%u "
                   "page_open=%d tab=%d menu=%d confirm=%d pending=%d options=%d invalid=%d form_clicks=%u apply_blocked=%u opens=%u closes=%u page_frames=%u relayouts=%u back=%u tabs=%u actions=%u rows=%u "
-                  "discard=%u apply=%u yes=%u no=%u escapes=%u build_failed=%d labels_blank=%d mods=%u shown=%u filter=%d first=%d selected=%s row_clicks=%u chip_clicks=%u catalog=%s cat_mods=%u cat_shown=%u cat_filter=%d unverified=%u verified=%u updates=%u menu_rows=%u sub=%d packs=%u pack_shown=%u profiles=%u pack_applying=%d pack_applies=%u restores=%u",
-                  static_cast<unsigned>(g_draws), static_cast<int>(g_hover_seen), static_cast<int>(g_corner),
-                  static_cast<unsigned long>(GetTickCount() - g_last_draw_tick), static_cast<unsigned>(g_mods_clicks),
-                  static_cast<unsigned>(g_exit_clicks), static_cast<unsigned>(g_page_requests), g_state.open ? 1 : 0, g_state.tab, g_state.menu ? 1 : 0,
+                  "discard=%u apply=%u yes=%u no=%u escapes=%u build_failed=%d rows_hidden=%d mods=%u shown=%u filter=%d first=%d selected=%s row_clicks=%u chip_clicks=%u catalog=%s cat_mods=%u cat_shown=%u cat_filter=%d unverified=%u verified=%u updates=%u menu_rows=%u sub=%d packs=%u pack_shown=%u profiles=%u pack_applying=%d pack_applies=%u restores=%u",
+                  static_cast<unsigned>(g_mods_clicks), static_cast<unsigned>(g_page_requests), g_state.open ? 1 : 0, g_state.tab, g_state.menu ? 1 : 0,
                   g_state.confirm ? 1 : 0, g_state.pending, g_state.options, g_options_invalid ? 1 : 0,
                   static_cast<unsigned>(g_form_clicks), static_cast<unsigned>(g_apply_blocked), static_cast<unsigned>(g_opens), static_cast<unsigned>(g_closes),
                   static_cast<unsigned>(g_page_frames), static_cast<unsigned>(g_relayouts), static_cast<unsigned>(g_back_clicks),
                   static_cast<unsigned>(g_tab_clicks), static_cast<unsigned>(g_actions_clicks), static_cast<unsigned>(g_menu_rows_clicked),
                   static_cast<unsigned>(g_discard_clicks), static_cast<unsigned>(g_apply_clicks), static_cast<unsigned>(g_confirm_yes),
-                  static_cast<unsigned>(g_confirm_no), static_cast<unsigned>(g_escapes), static_cast<int>(g_build_failed), g_labels_blank ? 1 : 0,
+                  static_cast<unsigned>(g_confirm_no), static_cast<unsigned>(g_escapes), static_cast<int>(g_build_failed), g_rows_hidden ? 1 : 0,
                   static_cast<unsigned>(g_view.mods.size()), static_cast<unsigned>(g_view.shown.size()), static_cast<int>(g_view.filter), g_view.first,
                   sel_id, static_cast<unsigned>(g_row_clicks), static_cast<unsigned>(g_chip_clicks), catalog_state_name(g_loaded.state),
                   static_cast<unsigned>(g_cat_view.mods.size()), static_cast<unsigned>(g_cat_view.shown.size()), static_cast<int>(g_cat_view.filter), mark_count(list::Mark::Unverified),
@@ -1897,111 +1838,19 @@ void KYUBU_CALL cmd_state(const char*, KyubuPrintFn print, void* ctx, void*) {
     g_mod->info("%s", line);
 }
 
-// Hooks the row and rewrites the Exit label; false (with a logged reason) leaves the title menu as the game has it.
-bool install_row(kyubu::Mod& m) {
-    const uintptr_t site = m.symbol("cube::StartMenuWidget::drawEndSite");
-    g_gc_global = m.symbol("cube::game_controller");
-    // the exe may be relocated: go through the RVA
-    const uintptr_t literal = m.api()->rva_to_addr(kExitLabelRva);
-    static const wchar_t kExit[5] = {L'E', L'x', L'i', L't', 0};
-    static const wchar_t kMods[5] = {L'M', L'o', L'd', L's', 0};
-    wchar_t now[5] = {};
-    if (!literal || m.api()->mem_read(literal, now, sizeof now) != KY_OK || std::memcmp(now, kExit, sizeof now) != 0) {
-        m.warn("mod_manager: the Exit label is not where the map says: no Mods row");
-        return false;
-    }
-    KyubuId id = 0;
-    const KyubuResult r = m.api()->hook_mid(m.handle(), site, &row_site, nullptr, &id);
-    if (r != KY_OK) {
-        m.warn("mod_manager: could not hook the menu's end site (result %d): no Mods row", static_cast<int>(r));
-        return false;
-    }
-    KyubuId patch_id = 0;
-    if (m.api()->patch_bytes(m.handle(), literal, kMods, sizeof kMods, &patch_id) != KY_OK) {
-        m.api()->unhook(m.handle(), id);
-        m.warn("mod_manager: could not rewrite the Exit label: no Mods row");
-        return false;
-    }
-    return true;
-}
-
-// Text test (console mod_manager:texttest): under the title menu, a long name cut to 200 px, the whole name with a bar at its measured end, and a short one.
-void KYUBU_CALL text_test_site(KyubuCpuContext* ctx, void*) {
-    void* font = reinterpret_cast<void*>(ctx->edi);
-    if (!font) return;
-    text::Font f = g_fns;
-    f.font = font;
-    const std::wstring name = L"A VERY LONG MOD NAME THAT MUST BE CLIPPED";
-    const std::wstring shortname = L"SHORT";
-    const float size = text::kBodySize;
-    const std::wstring cut = text::fit(name, 200.0f, [&](const std::wstring& s) { return f.width(s, size); });
-    const float w_name = f.width(name, size), w_short = f.width(shortname, size), w_cut = f.width(cut, size);
-    f.draw_line(cut.data(), cut.size(), 0.0f, 240.0f, size, style::kTextRgb);
-    f.draw_line(L"|", 1, 200.0f, 240.0f, size, style::kWarningRgb);
-    f.draw_line(name.data(), name.size(), 0.0f, 280.0f, size, style::kTextSecondaryRgb);
-    f.draw_line(L"|", 1, w_name, 280.0f, size, style::kErrorRgb);
-    f.draw_line(shortname.data(), shortname.size(), 0.0f, 320.0f, size, style::kTextRgb);
-    f.draw_line(L"|", 1, w_short, 320.0f, size, style::kErrorRgb);
-    static bool logged = false;
-    if (!logged && g_mod) {
-        logged = true;
-        g_mod->info("mod_manager: text widths at %.0f: name %.1f, short %.1f, cut %.1f (%d chars of %d)", size, w_name, w_short, w_cut,
-                    static_cast<int>(cut.size()), static_cast<int>(name.size()));
-    }
-}
-
-// mod_manager:texttest hooks the title menu's end site once and draws the test text from then on.
-void KYUBU_CALL cmd_texttest(const char*, KyubuPrintFn print, void* ctx, void*) {
-    static bool on = false;
-    if (on) { print(ctx, "mod_manager: text test already on"); return; }
-    KyubuId id = 0;
-    const KyubuResult r = g_mod->api()->hook_mid(g_mod->handle(), g_mod->symbol("cube::StartMenuWidget::drawEndSite"), &text_test_site, nullptr, &id);
-    on = r == KY_OK;
-    print(ctx, on ? "mod_manager: text test on" : "mod_manager: text test: hook failed");
-    g_mod->info("mod_manager: text test hook result %d", static_cast<int>(r));
-}
-
 }  // namespace
 
 struct ModManager {
     explicit ModManager(kyubu::Mod& m) {
         if (m.side() != KY_SIDE_CLIENT) return;
         g_mod = &m;
-        int missing = 0;
-        for (const char* name : kSymbols) {
-            if (m.symbol(name)) continue;
-            ++missing;
-            m.warn("mod_manager: symbol %s does not resolve", name);
-        }
-        if (missing) {
-            m.warn("mod_manager: %d symbol(s) missing: no Mods row", missing);
-            return;
-        }
-        m.info("mod_manager: loaded, %d symbols resolve", static_cast<int>(sizeof kSymbols / sizeof kSymbols[0]));
-        g_fns.draw = reinterpret_cast<text::DrawTextFn>(m.symbol("plasma::ScalableFont::drawText"));
-        g_fns.measure = reinterpret_cast<text::MeasureTextFn>(m.symbol("plasma::ScalableFont::measureText"));
-        g_get_cursor = reinterpret_cast<GetCursorFn>(m.symbol("plasma::Widget::getCursor"));
-        g_get_width = reinterpret_cast<GetWidthFn>(m.symbol("plasma::Widget::getWidth"));
-        g_clone = reinterpret_cast<CloneFn>(m.symbol("plasma::Node::clone"));
-        g_set_text = reinterpret_cast<SetTextFn>(m.symbol("plasma::Node::setText"));
-        g_set_parent = reinterpret_cast<SetParentFn>(m.symbol("plasma::Node::setParent"));
-        g_set_position = reinterpret_cast<SetXYFn>(m.symbol("plasma::Widget::setPosition"));
-        g_set_size = reinterpret_cast<SetXYFn>(m.symbol("plasma::Widget::setSize"));
-        g_size_w = reinterpret_cast<GetSizeFn>(m.symbol("plasma::Widget::getSizeWidth"));
-        g_size_h = reinterpret_cast<GetSizeFn>(m.symbol("plasma::Widget::getSizeHeight"));
         m.on("input.mouse_button", on_mouse);
         m.on("input.key", on_key);
         m.on("input.char", on_char);
         m.on("input.mouse_wheel", on_wheel);
-        if (install_row(m)) {
-            g_third_char = L'M';
-            m.info("mod_manager: Mods row installed");
-            KyubuId shown_id = 0;
-            const KyubuResult rs = m.api()->hook_mid(m.handle(), m.symbol("cube::GameController::startMenuShownSite"), &shown_site, nullptr, &shown_id);
-            if (rs != KY_OK) m.warn("mod_manager: could not hook the update site (result %d): no page", static_cast<int>(rs));
-            else g_page_ok = true;
-        }
-        if (m.api()->register_command(m.handle(), "mod_manager:pending", "mod_manager:pending <n>: pretend n changes are collected (page shell, task 5.5)",
+        m.on("window.focus", on_focus);
+        m.on("ui.title_update", on_title_update);   // adds the Mods row at the first one
+        if (m.api()->register_command(m.handle(), "mod_manager:pending", "mod_manager:pending <n>: pretend n changes are collected",
                                       cmd_pending, nullptr) != KY_OK)
             m.warn("mod_manager: could not register the pending command");
         if (m.api()->register_command(m.handle(), "mod_manager:rescan", "mod_manager:rescan: rescan the mods folder as when the game window gets the focus back", cmd_rescan, nullptr) != KY_OK)
@@ -2010,9 +1859,6 @@ struct ModManager {
             m.warn("mod_manager: could not register the catalog command");
         if (m.api()->register_command(m.handle(), "mod_manager:state", "mod_manager:state: print the Mods row counters", cmd_state, nullptr) != KY_OK)
             m.warn("mod_manager: could not register the state command");
-        if (m.api()->register_command(m.handle(), "mod_manager:texttest", "mod_manager:texttest: draw test text under the title menu (task 5.3)", cmd_texttest,
-                                      nullptr) != KY_OK)
-            m.warn("mod_manager: could not register the text test command");
     }
 };
 

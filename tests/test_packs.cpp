@@ -1,5 +1,5 @@
-// Task 8.1: Install / Modpacks, the pack plan and its display (design D7), no game calls.
-// Build like test_browse.cpp: -DKYUBU_MM_TEST_KEY, the monocypher objects, -I loader/src, loader/src/mods/semver.cpp and plan.cpp.
+// Install / Modpacks: the pack plan and its display, no game calls.
+// Build like test_browse.cpp: -DKYUBU_MM_TEST_KEY, monocypher, -I loader/src, loader/src/mods/semver.cpp and plan.cpp.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 

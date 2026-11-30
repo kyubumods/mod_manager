@@ -1,5 +1,5 @@
-// Task 7.1: the index parser, the signature check and the choice between the fetched and the saved copy.
-// Build with -DKYUBU_MM_TEST_KEY -DMM_FIXTURE_DIR="<repo>/tests/fixtures/catalog" and link third_party/monocypher/*.o.
+// The index parser, the signature check and the choice between the fetched and the saved copy.
+// Build with -DKYUBU_MM_TEST_KEY -DMM_FIXTURE_DIR="<repo>/tests/fixtures/catalog" and link monocypher.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 

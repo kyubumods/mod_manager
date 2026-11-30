@@ -1,5 +1,5 @@
-// Mods put into mods\ by hand (design D15): which ids the page has seen arrive by hand, so that they stay marked Unverified after
-// the restart that loads them. No game calls here, so unit tests cover it. Until the catalog (section 7) says otherwise, a package is
+// Mods put into mods\ by hand: which ids the page has seen arrive by hand, so that they stay marked Unverified after
+// the restart that loads them. No game calls here, so unit tests cover it. Without a signed catalog to say otherwise, a package is
 // Unverified exactly when its id is in this set.
 #pragma once
 
